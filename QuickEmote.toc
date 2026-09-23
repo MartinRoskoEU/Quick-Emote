@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Quick Emote
+## Notes: Customizable radial emote menu for World of Warcraft: Forever.
+## Author: Nendis
+## Version: 0.1.0
+
+## SavedVariables: QuickEmoteDB
+## LoadSavedVariablesFirst: 1
+
+Core\Namespace.lua
+
+Core\Init.lua

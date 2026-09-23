@@ -1,0 +1,27 @@
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+
+# Generated release packages
+*.zip
+
+# IDEs other than VS Code
+.idea/
+.vs/
+
+# Environment files
+.env
+.env.*
+!.env.example
