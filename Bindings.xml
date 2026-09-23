@@ -1,0 +1,8 @@
+<Bindings>
+    <Binding
+        name="QUICKEMOTE_OPEN"
+        runOnUp="true"
+        category="BINDING_HEADER_QUICKEMOTE">
+        QuickEmote_OnBinding(keystate == "down");
+    </Binding>
+</Bindings>

@@ -3,10 +3,18 @@
 ## Notes: Customizable radial emote menu for World of Warcraft: Forever.
 ## Author: Nendis
 ## Version: 0.1.0
+## IconTexture: Interface\AddOns\QuickEmote\Assets\quick_emote_icon_128.png
 
 ## SavedVariables: QuickEmoteDB
-## LoadSavedVariablesFirst: 1
 
 Core\Namespace.lua
+Core\Database.lua
+Core\Emotes.lua
 
+UI\Components\SlotSelector.lua
+UI\Components\WheelSlot.lua
+UI\Wheel.lua
+UI\Settings.lua
+
+Core\Bindings.lua
 Core\Init.lua
