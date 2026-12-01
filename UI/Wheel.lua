@@ -6,58 +6,46 @@ Addon.UI.Wheel = Wheel
 local WheelSlot = Addon.UI.Components.WheelSlot
 
 local WHEEL_SIZE = 375
-local DEFAULT_SCALE = 1.0
 
 local SLOT_COUNT = 8
 local SLOT_ANGLE = 360 / SLOT_COUNT
 
-local SLOT_RADIUS = 130
-local HIGHLIGHT_DISTANCE = 150
+-- Base radius before the directional offsets below.
+local SLOT_RADIUS = 260
+local SLOT_OFFSETS = {
+    { 0, -0.06 }, -- North
+    { 0.08, 0 }, -- Northeast
+    { 0.06, 0 }, -- East
+    { 0.08, 0 }, -- Southeast
+    { 0, 0.06 }, -- South
+    { -0.08, 0 }, -- Southwest
+    { -0.06, 0 }, -- West
+    { -0.08, 0 }, -- Northwest
+}
 
-local SELECTION_DEAD_ZONE = 62
+local function GetSlotPosition(index, width, height)
+    -- Slot 1 is north; the remaining slots continue clockwise.
+    local radians = math.rad(90 - ((index - 1) * SLOT_ANGLE))
+    local offset = SLOT_OFFSETS[index]
+    return SLOT_RADIUS * math.cos(radians) + offset[1] * width,
+        SLOT_RADIUS * math.sin(radians) + offset[2] * height
+end
 
-local BACKGROUND_ATLAS = "gamepad-radial-menu-wheelbg"
-local FOCUS_ATLAS = "gamepad-radial-menu-selected"
+-- Radius of the central selection dead zone before effective UI scaling.
+local SELECTION_DEAD_ZONE = 110
+
+local BACKGROUND_TEXTURE = "Interface\\AddOns\\QuickEmote\\Assets\\background.png"
+local BASE_TEXTURE = "Interface\\AddOns\\QuickEmote\\Assets\\base.png"
+local DEFAULT_EMBLEM_TEXTURE = "Interface\\AddOns\\QuickEmote\\Assets\\Emblems\\emblem_default.png"
 
 local INTRO_DURATION = 0.20
 local OUTRO_DURATION = 0.13
-
-local ICON_ALPHA_NORMAL = 0.5
-local ICON_ALPHA_SELECTED = 1.0
-
--- New icon tuning
-local ICON_SIZE = 94
-local ICON_DISTANCE = 32
 
 function Wheel:CreateSlots()
     self.Slots = {}
 
     for index = 1, SLOT_COUNT do
-        local slot = WheelSlot:New(self.Frame, index)
-
-        -- Slot 1 = north, then clockwise.
-        local degrees = 90 - ((index - 1) * SLOT_ANGLE)
-        local radians = math.rad(degrees)
-
-        local x = SLOT_RADIUS * math.cos(radians)
-        local y = SLOT_RADIUS * math.sin(radians)
-
-        slot:SetPoint(
-            "CENTER",
-            self.Background,
-            "CENTER",
-            x,
-            y
-        )
-
-        -- Push icon outward from the center of the wheel.
-        local iconX = ICON_DISTANCE * math.cos(radians)
-        local iconY = ICON_DISTANCE * math.sin(radians)
-
-        slot:SetIconSize(ICON_SIZE)
-        slot:SetIconOffset(iconX, iconY)
-
-        self.Slots[index] = slot
+        self.Slots[index] = WheelSlot:New(self.Frame)
     end
 end
 
@@ -66,14 +54,25 @@ function Wheel:RefreshSlots()
         return
     end
 
+    local assignments = Addon.Core.Database:GetActiveSlots()
     for index = 1, SLOT_COUNT do
         local slot = self.Slots[index]
-        local token = Addon.DB.slots[index]
-
-        slot:SetToken(token)
+        slot:SetToken(assignments[index])
 
         if slot:IsOccupied() then
-            slot.Icon:SetAlpha(ICON_ALPHA_NORMAL)
+            local x, y = GetSlotPosition(index, slot.IconWidth, slot.IconHeight)
+
+            slot:SetPoint(
+                "CENTER",
+                self.Frame,
+                "CENTER",
+                x,
+                y
+            )
+
+            if self.SelectionActive and self.SelectedSlotIndex == index then
+                slot:SetSelected(true)
+            end
         end
     end
 end
@@ -84,45 +83,21 @@ function Wheel:SetSelectedSlot(index)
     end
 
     if self.SelectedSlotIndex then
-        local previousSlot = self.Slots[self.SelectedSlotIndex]
-
-        if previousSlot and previousSlot:IsOccupied() then
-            previousSlot.Icon:SetAlpha(ICON_ALPHA_NORMAL)
-        end
+        self.Slots[self.SelectedSlotIndex]:SetSelected(false)
     end
 
     self.SelectedSlotIndex = index
 
     if not index then
-        self.Focus:Hide()
         return
     end
 
     local slot = self.Slots[index]
 
     if slot and slot:IsOccupied() then
-        slot.Icon:SetAlpha(ICON_ALPHA_SELECTED)
+        slot:SetSelected(true)
+        PlaySound(SOUNDKIT.GAMEPAD_RADIAL_MENU_HIGHLIGHT)
     end
-
-    local degrees = 90 - ((index - 1) * SLOT_ANGLE)
-    local radians = math.rad(degrees)
-
-    local x = HIGHLIGHT_DISTANCE * math.cos(radians)
-    local y = HIGHLIGHT_DISTANCE * math.sin(radians)
-
-    self.Focus:ClearAllPoints()
-    self.Focus:SetPoint(
-        "CENTER",
-        self.Background,
-        "CENTER",
-        x,
-        y
-    )
-
-    local rotation = math.rad(degrees - 270)
-
-    self.Focus:SetRotation(rotation)
-    self.Focus:Show()
 end
 
 function Wheel:UpdateSelection()
@@ -157,7 +132,8 @@ function Wheel:UpdateSelection()
 
     local index =
         math.floor(
-            (clockwiseFromTop + (SLOT_ANGLE / 2)) / SLOT_ANGLE
+            (clockwiseFromTop + (SLOT_ANGLE / 2))
+            / SLOT_ANGLE
         ) % SLOT_COUNT + 1
 
     self:SetSelectedSlot(index)
@@ -174,17 +150,25 @@ function Wheel:Create()
     frame:SetToplevel(true)
     frame:Hide()
 
-    local background = frame:CreateTexture(nil, "BACKGROUND")
-    background:SetPoint("CENTER")
-    background:SetAtlas(BACKGROUND_ATLAS, true)
+    -- The padded 700px base has a central ring sized for the 190px background.
+    local background = frame:CreateTexture(nil, "BACKGROUND", nil, 0)
+    background:SetSize(190, 190)
+    background:SetPoint("CENTER", frame, "CENTER")
+    background:SetTexture(BACKGROUND_TEXTURE)
 
-    local focus = frame:CreateTexture(nil, "BORDER")
-    focus:SetAtlas(FOCUS_ATLAS, true)
-    focus:Hide()
+    local emblem = frame:CreateTexture(nil, "ARTWORK", nil, 0)
+    emblem:SetSize(220, 147)
+    emblem:SetPoint("CENTER", frame, "CENTER")
+    emblem:SetTexture(DEFAULT_EMBLEM_TEXTURE)
+
+    local base = frame:CreateTexture(nil, "ARTWORK", nil, 1)
+    base:SetSize(700, 700)
+    base:SetPoint("CENTER", frame, "CENTER")
+    base:SetTexture(BASE_TEXTURE)
 
     self.Frame = frame
     self.Background = background
-    self.Focus = focus
+    self.Base = base
 
     self:CreateSlots()
 
@@ -207,8 +191,12 @@ function Wheel:Create()
     outroAlpha:SetOrder(1)
 
     outro:SetScript("OnFinished", function()
-        frame:Hide()
-        frame:SetAlpha(1)
+        if self.PreviewAnchor then
+            self:ShowPreview(self.PreviewAnchor)
+        else
+            frame:Hide()
+            frame:SetAlpha(1)
+        end
     end)
 
     frame:SetScript("OnUpdate", function()
@@ -218,7 +206,7 @@ function Wheel:Create()
     self.IntroAnim = intro
     self.OutroAnim = outro
 
-    self:SetScale(0.90)
+    self:SetScale(self:GetScale())
 end
 
 function Wheel:SetScale(scale)
@@ -226,11 +214,97 @@ function Wheel:SetScale(scale)
 
     if self.Frame then
         self.Frame:SetScale(scale)
+
+        if self.Frame:IsShown() then
+            if self.PreviewShown then
+                self:PositionPreview()
+            else
+                self:PositionAtOrigin()
+            end
+        end
     end
 end
 
 function Wheel:GetScale()
-    return self.Scale or DEFAULT_SCALE
+    return self.Scale or Addon.Core.Database:GetWheelScale()
+end
+
+function Wheel:PositionAtOrigin()
+    local scale = self.Frame:GetEffectiveScale()
+
+    self.Frame:ClearAllPoints()
+    self.Frame:SetPoint(
+        "CENTER",
+        UIParent,
+        "BOTTOMLEFT",
+        self.OriginCursorX / scale,
+        self.OriginCursorY / scale
+    )
+end
+
+function Wheel:PositionPreview()
+    local parentScale = UIParent:GetEffectiveScale()
+    local relativeScale = self.Frame:GetEffectiveScale() / parentScale
+    local anchorScale = self.PreviewAnchor:GetEffectiveScale() / parentScale
+    local screenWidth, screenHeight = UIParent:GetSize()
+    local halfWidth, halfHeight = self.Base:GetSize()
+    halfWidth = halfWidth / 2
+    halfHeight = halfHeight / 2
+
+    -- Include assigned bubbles when keeping the full-size preview on screen.
+    for index, slot in ipairs(self.Slots) do
+        if slot:IsOccupied() then
+            local width, height = slot.IconWidth, slot.IconHeight
+            local x, y = GetSlotPosition(index, width, height)
+            halfWidth = math.max(halfWidth, math.abs(x) + width / 2)
+            halfHeight = math.max(halfHeight, math.abs(y) + height / 2)
+        end
+    end
+
+    halfWidth = halfWidth * relativeScale
+    halfHeight = halfHeight * relativeScale
+
+    local right = self.PreviewAnchor:GetRight() * anchorScale
+    local _, centerY = self.PreviewAnchor:GetCenter()
+    local x = (right + screenWidth) / 2
+    local y = centerY * anchorScale
+    local padding = 16
+    x = math.max(halfWidth + padding, math.min(x, screenWidth - halfWidth - padding))
+    y = math.max(halfHeight + padding, math.min(y, screenHeight - halfHeight - padding))
+
+    self.Frame:ClearAllPoints()
+    self.Frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / relativeScale, y / relativeScale)
+end
+
+function Wheel:ShowPreview(anchor)
+    self.PreviewAnchor = anchor
+    if self.SelectionActive then
+        self:RefreshSlots()
+        return
+    end
+
+    self:Create()
+    self.IntroAnim:Stop()
+    self.OutroAnim:Stop()
+    self:RefreshSlots()
+    self.SelectionActive = false
+    self.SelectedSlotIndex = nil
+    self.PreviewShown = true
+    self.Frame:SetFrameStrata("DIALOG")
+    self.Frame:SetAlpha(1)
+    self:PositionPreview()
+    self.Frame:Show()
+end
+
+function Wheel:HidePreview()
+    self.PreviewAnchor = nil
+    if not self.PreviewShown then
+        return
+    end
+
+    self.PreviewShown = false
+    self.Frame:Hide()
+    self.Frame:SetFrameStrata("HIGH")
 end
 
 function Wheel:Open()
@@ -239,54 +313,24 @@ function Wheel:Open()
     self.OutroAnim:Stop()
     self.IntroAnim:Stop()
 
+    self.SelectedSlotIndex = nil
     self:RefreshSlots()
 
     local cursorX, cursorY = GetCursorPosition()
-    local scale = self.Frame:GetEffectiveScale()
 
     self.OriginCursorX = cursorX
     self.OriginCursorY = cursorY
 
-    local positionX = cursorX / scale
-    local positionY = cursorY / scale
+    self:PositionAtOrigin()
 
-    self.Frame:ClearAllPoints()
-    self.Frame:SetPoint(
-        "CENTER",
-        UIParent,
-        "BOTTOMLEFT",
-        positionX,
-        positionY
-    )
-
-    self.SelectedSlotIndex = nil
     self.SelectionActive = true
-
-    self.Focus:Hide()
+    self.PreviewShown = false
+    self.Frame:SetFrameStrata("HIGH")
 
     self.Frame:SetAlpha(1)
     self.Frame:Show()
 
     self.IntroAnim:Play()
-end
-
-function Wheel:Close()
-    if not self.Frame or not self.Frame:IsShown() then
-        return
-    end
-
-    self.SelectionActive = false
-
-    -- Perform the selected emote before clearing the selection.
-    self:PerformSelectedEmote()
-
-    self.IntroAnim:Stop()
-    self.OutroAnim:Stop()
-
-    self:SetSelectedSlot(nil)
-
-    self.Frame:SetAlpha(1)
-    self.OutroAnim:Play()
 end
 
 function Wheel:PerformSelectedEmote()
@@ -309,4 +353,26 @@ function Wheel:PerformSelectedEmote()
     end
 
     C_ChatInfo.PerformEmote(token)
+end
+
+function Wheel:Close()
+    if not self.SelectionActive then
+        return
+    end
+
+    self.SelectionActive = false
+
+    self:PerformSelectedEmote()
+
+    self.IntroAnim:Stop()
+    self.OutroAnim:Stop()
+
+    for _, slot in ipairs(self.Slots) do
+        slot:ResetSelection()
+    end
+
+    self:SetSelectedSlot(nil)
+
+    self.Frame:SetAlpha(1)
+    self.OutroAnim:Play()
 end

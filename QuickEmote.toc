@@ -6,6 +6,7 @@
 ## IconTexture: Interface\AddOns\QuickEmote\Assets\quick_emote_icon_128.png
 
 ## SavedVariables: QuickEmoteDB
+## SavedVariablesPerCharacter: QuickEmoteCharacterDB
 
 Core\Namespace.lua
 Core\Database.lua

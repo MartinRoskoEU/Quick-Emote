@@ -7,10 +7,11 @@ Addon.UI.Components.SlotSelector = SlotSelector
 
 local EMPTY_SLOT = ""
 
-function SlotSelector:New(parent, slotIndex)
+function SlotSelector:New(parent, slotIndex, onValueChanged)
     local instance = setmetatable({}, SlotSelector)
 
     instance.SlotIndex = slotIndex
+    instance.OnValueChanged = onValueChanged
 
     local frame = CreateFrame("Frame", nil, parent)
     frame:SetSize(700, 32)
@@ -56,19 +57,32 @@ function SlotSelector:New(parent, slotIndex)
 end
 
 function SlotSelector:GetValue()
-    return Addon.DB.slots[self.SlotIndex] or EMPTY_SLOT
+    local slots = Addon.Core.Database:GetActiveSlots()
+    local token = slots[self.SlotIndex]
+    local emote = Addon.Core.Emotes:Get(token)
+
+    return emote and emote.token or token or EMPTY_SLOT
 end
 
 function SlotSelector:SetValue(token)
+    local slots = Addon.Core.Database:GetActiveSlots()
     if token == EMPTY_SLOT then
-        Addon.DB.slots[self.SlotIndex] = nil
+        slots[self.SlotIndex] = nil
     else
-        Addon.DB.slots[self.SlotIndex] = token
+        slots[self.SlotIndex] = token
     end
 
     if self.Control.UpdateSteppers then
         self.Control:UpdateSteppers()
     end
+
+    if self.OnValueChanged then
+        self.OnValueChanged()
+    end
+end
+
+function SlotSelector:Refresh()
+    self.Dropdown:SignalUpdate()
 end
 
 function SlotSelector:SetupMenu()
